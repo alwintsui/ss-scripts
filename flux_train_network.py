@@ -12,6 +12,7 @@ from library.device_utils import clean_memory_on_device, init_ipex
 init_ipex()
 
 import train_network
+from train_network import get_clip_text_encoder
 from library import (
     flux_models,
     flux_train_utils,
@@ -472,7 +473,7 @@ class FluxNetworkTrainer(train_network.NetworkTrainer):
         if index == 0:  # CLIP-L
             logger.info(f"prepare CLIP-L for fp8: set to {te_weight_dtype}, set embeddings to {weight_dtype}")
             text_encoder.to(te_weight_dtype)  # fp8
-            text_encoder.text_model.embeddings.to(dtype=weight_dtype)
+            get_clip_text_encoder(text_encoder).embeddings.to(dtype=weight_dtype)
         else:  # T5XXL
 
             def prepare_fp8(text_encoder, target_dtype):

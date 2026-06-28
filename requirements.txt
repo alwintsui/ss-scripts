@@ -46,4 +46,4 @@ rich==14.1.0
 # for T5XXL tokenizer (SD3/FLUX)
 sentencepiece==0.2.1
 # for kohya_ss library
--e .
+# -e .

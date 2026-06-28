@@ -341,15 +341,39 @@ def load_clip_l(
         # "transformers_version": None,
     }
     config = CLIPConfig(**CLIPL_CONFIG)
-    with init_empty_weights():
-        clip = CLIPTextModel._from_config(config)
 
     if state_dict is not None:
         sd = state_dict
     else:
         logger.info(f"Loading state dict from {ckpt_path}")
         sd = load_safetensors(ckpt_path, device=str(device), disable_mmap=disable_mmap, dtype=dtype)
-    info = clip.load_state_dict(sd, strict=False, assign=True)
+
+    # The checkpoint was saved from a full CLIPModel (includes both vision
+    # and text encoders), so its text-encoder keys carry a "text_model."
+    # prefix.  CLIPTextModel, however, uses the same names without the
+    # prefix — strip it before loading.
+    if any(k.startswith("text_model.") for k in sd):
+        sd = {k.removeprefix("text_model."): v for k, v in sd.items()}
+
+    # Create model on meta device to avoid peak memory during init.
+    # Then materialise on target device and copy weights.
+    # NOTE: we do NOT use load_state_dict(assign=True) here because
+    # PyTorch ≥2.11 raises "Cannot copy out of meta tensor" when a
+    # model built via init_empty_weights() is later moved via .to().
+    with init_empty_weights():
+        clip = CLIPTextModel._from_config(config)
+    clip = clip.to_empty(device=device)
+
+    # to_empty() overwrites ALL tensors, including buffers (e.g. the
+    # position_ids buffer that CLIPTextEmbeddings registers during
+    # __init__).  The checkpoint never stores position_ids — it is a
+    # derived buffer — so load_state_dict cannot restore it.
+    # Recreate it explicitly here.
+    clip.embeddings.position_ids = torch.arange(
+        config.max_position_embeddings, device=device
+    ).expand((1, -1))
+
+    info = clip.load_state_dict(sd, strict=False)
     logger.info(f"Loaded CLIP-L: {info}")
     return clip
 
@@ -396,15 +420,18 @@ def load_t5xxl(
 """
     config = json.loads(T5_CONFIG_JSON)
     config = T5Config(**config)
-    with init_empty_weights():
-        t5xxl = T5EncoderModel._from_config(config)
 
     if state_dict is not None:
         sd = state_dict
     else:
         logger.info(f"Loading state dict from {ckpt_path}")
         sd = load_safetensors(ckpt_path, device=str(device), disable_mmap=disable_mmap, dtype=dtype)
-    info = t5xxl.load_state_dict(sd, strict=False, assign=True)
+
+    # Same approach as load_clip_l: meta → to_empty → load_state_dict.
+    with init_empty_weights():
+        t5xxl = T5EncoderModel._from_config(config)
+    t5xxl = t5xxl.to_empty(device=device)
+    info = t5xxl.load_state_dict(sd, strict=False)
     logger.info(f"Loaded T5xxl: {info}")
     return t5xxl
 

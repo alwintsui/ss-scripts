@@ -19,6 +19,13 @@ import torch.nn as nn
 from torch.types import Number
 from library.device_utils import init_ipex, clean_memory_on_device
 
+# transformers 5.x removed the CLIPTextModel.text_model submodule.
+# This helper abstracts the difference so that callers don't need to
+# check hasattr(text_encoder, "text_model") at every call site.
+def get_clip_text_encoder(text_encoder) -> nn.Module:
+    """Return the base CLIP text encoder module (handle transformers 5.x API change)."""
+    return text_encoder.text_model if hasattr(text_encoder, "text_model") else text_encoder
+
 init_ipex()
 
 from accelerate.utils import set_seed
@@ -350,10 +357,10 @@ class NetworkTrainer:
 
     def prepare_text_encoder_grad_ckpt_workaround(self, index, text_encoder):
         # set top parameter requires_grad = True for gradient checkpointing works
-        text_encoder.text_model.embeddings.requires_grad_(True)
+        get_clip_text_encoder(text_encoder).embeddings.requires_grad_(True)
 
     def prepare_text_encoder_fp8(self, index, text_encoder, te_weight_dtype, weight_dtype):
-        text_encoder.text_model.embeddings.to(dtype=weight_dtype)
+        get_clip_text_encoder(text_encoder).embeddings.to(dtype=weight_dtype)
 
     def prepare_unet_with_accelerator(
         self, args: argparse.Namespace, accelerator: Accelerator, unet: torch.nn.Module
